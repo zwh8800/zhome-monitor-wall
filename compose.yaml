@@ -1,7 +1,7 @@
 # Optional Compose project / docker compose.
 # Build the image first (or import the built image), then run:
 #   docker compose up -d
-# The container needs /dev/dri (card0 + renderD128) and, on most kernels,
+# The container needs /dev/dri (DRM card + renderD128) and, on most kernels,
 # no extra capability because seatd runs non-VT-bound.
 services:
   monitor-wall-kiosk:

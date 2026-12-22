@@ -11,7 +11,7 @@ export MONITOR_WALL_ADDR="${MONITOR_WALL_ADDR:-127.0.0.1:8787}"
 export MONITOR_WALL_REFRESH="${MONITOR_WALL_REFRESH:-15s}"
 KIOSK_URL="${KIOSK_URL:-http://127.0.0.1:8787/}"
 KIOSK_BACKEND="${KIOSK_BACKEND:-drm}"
-KIOSK_DRM_CARD="${KIOSK_DRM_CARD:-/dev/dri/card0}"
+KIOSK_DRM_CARD="${KIOSK_DRM_CARD:-}"
 KIOSK_RENDER_DEVICE="${KIOSK_RENDER_DEVICE:-/dev/dri/renderD128}"
 KIOSK_OUTPUT_MODE="${KIOSK_OUTPUT_MODE-1920x1080@60}"
 KIOSK_GPU="${KIOSK_GPU:-1}"
@@ -37,6 +37,37 @@ trap 'exit 0' INT TERM
 if ! id kiosk >/dev/null 2>&1; then
     log "image is missing the kiosk user (rebuild the image from this repo)"
     exit 1
+fi
+
+# DRM 卡号会随内核枚举变化（例如 i915 可能注册为 card1 而不是 card0）。
+# 未显式指定 KIOSK_DRM_CARD 时，优先选有 connected 连接器的卡，其次任取第一张卡。
+find_drm_card() {
+    local status name dev
+    for status in /sys/class/drm/card[0-9]*-*/status; do
+        [[ -r "$status" ]] || continue
+        [[ "$(cat "$status" 2>/dev/null)" == "connected" ]] || continue
+        name="${status#/sys/class/drm/}"
+        name="${name%%-*}"
+        dev="/dev/dri/${name}"
+        if [[ -e "$dev" ]]; then
+            printf '%s\n' "$dev"
+            return 0
+        fi
+    done
+    for dev in /dev/dri/card[0-9]*; do
+        [[ -e "$dev" ]] || continue
+        printf '%s\n' "$dev"
+        return 0
+    done
+    return 1
+}
+
+if [[ -z "$KIOSK_DRM_CARD" ]]; then
+    if KIOSK_DRM_CARD="$(find_drm_card)"; then
+        log "detected DRM device ${KIOSK_DRM_CARD}"
+    else
+        KIOSK_DRM_CARD=""
+    fi
 fi
 
 # The host DRM GIDs differ between machines. Docker's --group-add is not
@@ -108,6 +139,10 @@ if [[ "$KIOSK_BACKEND" == "headless" ]]; then
     export WLR_RENDERER=gles2
     export WLR_HEADLESS_OUTPUTS="${WLR_HEADLESS_OUTPUTS:-1}"
 else
+    if [[ -z "$KIOSK_DRM_CARD" ]]; then
+        log "no DRM card found under /dev/dri; pass --device /dev/dri:/dev/dri to docker run"
+        exit 1
+    fi
     if [[ ! -e "$KIOSK_DRM_CARD" ]]; then
         log "DRM device ${KIOSK_DRM_CARD} not found; pass --device /dev/dri:/dev/dri to docker run"
         exit 1
@@ -134,6 +169,9 @@ else
     export WLR_BACKENDS=drm
     export WLR_RENDERER=gles2
     export WLR_DRM_DEVICES="$KIOSK_DRM_CARD"
+    # 部分 Intel i915 上 atomic pageflip 会报 EBUSY；默认走 legacy pageflip。
+    # 显式传 WLR_DRM_NO_ATOMIC=0（或空）时恢复 wlroots 的 atomic 路径。
+    export WLR_DRM_NO_ATOMIC="${WLR_DRM_NO_ATOMIC-1}"
     export WLR_LIBINPUT_NO_DEVICES=1
 fi
 
