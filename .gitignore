@@ -1,0 +1,12 @@
+# 本地部署配置（含真实地址与主机信息）
+config.yaml
+
+# 无法脱敏、不随公开仓库发布的资料
+private/
+
+# 构建产物与本地文件
+.build/
+zhome-monitor-wall
+dist/
+*.tar
+.DS_Store

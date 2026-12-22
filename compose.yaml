@@ -1,0 +1,20 @@
+# Optional Compose project / docker compose.
+# Build the image first (or import the built image), then run:
+#   docker compose up -d
+# The container needs /dev/dri (card0 + renderD128) and, on most kernels,
+# no extra capability because seatd runs non-VT-bound.
+services:
+  monitor-wall-kiosk:
+    image: zhome-monitor-wall-kiosk:latest
+    build: .
+    container_name: zhome-monitor-wall-kiosk
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      KIOSK_URL: http://127.0.0.1:8787/
+    volumes:
+      - ./config.yaml:/etc/zhome-monitor-wall/config.yaml:ro
+    devices:
+      - /dev/dri:/dev/dri
+    # If the kernel refuses DRM master or renderD128 access, uncomment:
+    # privileged: true

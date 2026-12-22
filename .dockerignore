@@ -1,0 +1,16 @@
+.git
+.gitignore
+.dockerignore
+Dockerfile
+README.md
+AGENTS.md
+docs
+private
+config.yaml
+.build/*
+!.build/zhome-monitor-wall
+!.build/kiosk.Dockerfile
+zhome-monitor-wall
+dist
+*.tar
+*.md

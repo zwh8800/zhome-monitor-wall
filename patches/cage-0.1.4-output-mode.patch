@@ -1,0 +1,43 @@
+--- a/output.c
++++ b/output.c
+@@ -11,6 +11,7 @@
+ 
+ #include "config.h"
+ 
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <unistd.h>
+ #include <wayland-server-core.h>
+@@ -464,9 +465,29 @@
+ 	output->damage_destroy.notify = handle_output_damage_destroy;
+ 	wl_signal_add(&output->damage->events.destroy, &output->damage_destroy);
+ 
+-	struct wlr_output_mode *preferred_mode = wlr_output_preferred_mode(wlr_output);
+-	if (preferred_mode) {
+-		wlr_output_set_mode(wlr_output, preferred_mode);
++	/* Container patch: allow a fixed output mode (WIDTHxHEIGHT@REFRESH).
++	 * Without CAGE_OUTPUT_MODE, preserve upstream behavior (preferred mode). */
++	const char *custom_mode = getenv("CAGE_OUTPUT_MODE");
++	int32_t custom_width = 0, custom_height = 0, custom_refresh = 0;
++	if (custom_mode != NULL && custom_mode[0] != '\0') {
++		if (sscanf(custom_mode, "%dx%d@%d", &custom_width, &custom_height,
++				&custom_refresh) == 3 &&
++				custom_width > 0 && custom_height > 0 && custom_refresh > 0) {
++			wlr_log(WLR_INFO, "Using custom output mode %dx%d@%dHz on %s",
++				custom_width, custom_height, custom_refresh, wlr_output->name);
++			wlr_output_set_custom_mode(wlr_output, custom_width, custom_height,
++				custom_refresh * 1000);
++		} else {
++			wlr_log(WLR_ERROR, "Invalid CAGE_OUTPUT_MODE '%s'; expected WIDTHxHEIGHT@REFRESH (e.g. 1920x1080@60)",
++				custom_mode);
++			custom_width = custom_height = custom_refresh = 0;
++		}
++	}
++	if (custom_width == 0) {
++		struct wlr_output_mode *preferred_mode = wlr_output_preferred_mode(wlr_output);
++		if (preferred_mode) {
++			wlr_output_set_mode(wlr_output, preferred_mode);
++		}
+ 	}
+ 	wlr_output_set_transform(wlr_output, output->server->output_transform);
+ 

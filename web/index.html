@@ -1,0 +1,948 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050b13">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%23050b13'/%3E%3Cpath d='M24 6 40 15v18L24 42 8 33V15L24 6Z' fill='none' stroke='%236df3dc' stroke-width='2'/%3E%3Cpath d='M13 26h7l3-9 5 16 3-7h5' fill='none' stroke='%236df3dc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>服务端监控 · 大屏</title>
+<style>
+  :root {
+    --bg: #050b13;
+    --line: rgba(132, 205, 224, .13);
+    --text: #e8f5f6;
+    --muted: #86a5b4;
+    --dim: #557283;
+    --aqua: #6df3dc;
+    --amber: #ffb35c;
+    --red: #ff5d7a;
+    --blue: #7ab4ff;
+    --font-sans: "Avenir Next", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-num: "DIN Alternate", "Avenir Next Condensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif;
+    --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+    --radius: calc(22 * var(--u));
+    --u: min(0.052083333vw, 0.092592593vh);
+  }
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #02060c; color-scheme: dark; }
+  body { font-family: var(--font-sans); color: var(--text); -webkit-font-smoothing: antialiased; }
+  ::selection { background: rgba(109, 243, 220, .25); color: #fff; }
+
+  .viewport {
+    position: relative;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    background: #02060c;
+  }
+  .stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    padding: calc(30 * var(--u)) calc(44 * var(--u)) calc(22 * var(--u));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #050b13;
+  }
+
+  .ambient {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    background:
+      radial-gradient(calc(1400 * var(--u)) calc(800 * var(--u)) at 76% -12%, #0b293a 0%, transparent 62%),
+      radial-gradient(calc(1000 * var(--u)) calc(700 * var(--u)) at -8% 38%, #071b2e 0%, transparent 60%),
+      #050b13;
+  }
+  .ambient::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    box-shadow: inset 0 0 calc(220 * var(--u)) rgba(0, 0, 0, .5);
+  }
+  .orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(calc(120 * var(--u)));
+    opacity: .32;
+    will-change: transform;
+    animation: drift 28s ease-in-out infinite alternate;
+  }
+  .orb-a { width: calc(820 * var(--u)); height: calc(820 * var(--u)); background: #0f7283; top: calc(-360 * var(--u)); left: calc(-220 * var(--u)); }
+  .orb-b { width: calc(640 * var(--u)); height: calc(640 * var(--u)); background: #8a4b22; top: 28%; right: calc(-340 * var(--u)); opacity: .2; animation-delay: -11s; }
+  .orb-c { width: calc(580 * var(--u)); height: calc(580 * var(--u)); background: #263a86; bottom: calc(-320 * var(--u)); left: 36%; opacity: .25; animation-delay: -19s; }
+  .grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(123, 188, 207, .045) calc(1 * var(--u)), transparent calc(1 * var(--u))),
+      linear-gradient(90deg, rgba(123, 188, 207, .045) calc(1 * var(--u)), transparent calc(1 * var(--u)));
+    background-size: calc(64 * var(--u)) calc(64 * var(--u));
+    -webkit-mask-image: radial-gradient(ellipse at 50% 0%, #000 8%, transparent 78%);
+    mask-image: radial-gradient(ellipse at 50% 0%, #000 8%, transparent 78%);
+  }
+  .scan {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: calc(300 * var(--u));
+    background: linear-gradient(to bottom, transparent, rgba(109, 243, 220, .045), transparent);
+    animation: scan 18s linear infinite;
+    will-change: transform;
+  }
+  @keyframes drift {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(calc(46 * var(--u)), calc(34 * var(--u)), 0) scale(1.08); }
+  }
+  @keyframes scan {
+    from { transform: translateY(calc(-320 * var(--u))); }
+    to { transform: translateY(140vh); }
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .45; transform: scale(.72); }
+  }
+
+  .topbar, .pages-viewport, .wall-footer { position: relative; z-index: 2; }
+  .topbar {
+    flex: 0 0 calc(64 * var(--u));
+    display: flex;
+    align-items: center;
+    gap: calc(24 * var(--u));
+    margin-bottom: calc(18 * var(--u));
+  }
+  .brand { display: flex; align-items: center; gap: calc(16 * var(--u)); flex: 0 0 auto; }
+  .brand-mark {
+    width: calc(54 * var(--u));
+    height: calc(54 * var(--u));
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    color: var(--aqua);
+    border: calc(1 * var(--u)) solid rgba(109, 243, 220, .32);
+    border-radius: calc(16 * var(--u));
+    background: radial-gradient(circle at 30% 20%, rgba(109, 243, 220, .22), rgba(109, 243, 220, .03) 65%);
+    box-shadow: 0 0 calc(32 * var(--u)) rgba(109, 243, 220, .13);
+  }
+  .brand-mark svg { width: calc(36 * var(--u)); height: calc(36 * var(--u)); }
+  .brand h1 { margin: 0; font-size: calc(30 * var(--u)); line-height: 1.1; font-weight: 700; letter-spacing: .04em; }
+  .brand-sub { margin: calc(4 * var(--u)) 0 0; color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); letter-spacing: .05em; }
+  .page-heading {
+    display: flex;
+    align-items: center;
+    gap: calc(14 * var(--u));
+    min-width: 0;
+    margin-left: calc(14 * var(--u));
+    padding-left: calc(24 * var(--u));
+    border-left: calc(1 * var(--u)) solid var(--line);
+  }
+  .page-index { color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); letter-spacing: .06em; white-space: nowrap; }
+  .page-title { margin: 0; font-size: calc(26 * var(--u)); font-weight: 650; letter-spacing: .04em; white-space: nowrap; }
+  .top-meta { display: flex; align-items: center; gap: calc(10 * var(--u)); margin-left: auto; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(9 * var(--u));
+    padding: calc(9 * var(--u)) calc(14 * var(--u));
+    border: calc(1 * var(--u)) solid var(--line);
+    border-radius: calc(999 * var(--u));
+    background: rgba(7, 17, 29, .58);
+    color: var(--muted);
+    font-size: calc(13 * var(--u));
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .chip b { color: var(--text); font-family: var(--font-mono); font-size: calc(12 * var(--u)); font-weight: 600; }
+  .chip .dot { width: calc(7 * var(--u)); height: calc(7 * var(--u)); border-radius: 50%; background: var(--aqua); box-shadow: 0 0 calc(10 * var(--u)) var(--aqua); animation: pulse 2.6s ease-in-out infinite; }
+  .chip.error .dot { background: var(--amber); box-shadow: 0 0 calc(10 * var(--u)) var(--amber); }
+
+  .pages-viewport { flex: 1; min-height: 0; overflow: hidden; }
+  .pages-track { display: flex; width: 400%; height: 100%; transition: transform .8s cubic-bezier(.22, .61, .36, 1); }
+  .page { flex: 0 0 25%; width: 25%; height: 100%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: calc(20 * var(--u)); }
+
+  .panel {
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: calc(22 * var(--u)) calc(26 * var(--u)) calc(20 * var(--u));
+    border: calc(1 * var(--u)) solid var(--line);
+    border-radius: var(--radius);
+    background: linear-gradient(180deg, rgba(10, 22, 37, .9), rgba(6, 14, 25, .92));
+    box-shadow: 0 calc(20 * var(--u)) calc(54 * var(--u)) rgba(0, 0, 0, .22), inset 0 calc(1 * var(--u)) 0 rgba(255, 255, 255, .03);
+  }
+  .panel::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: calc(26 * var(--u));
+    width: calc(72 * var(--u));
+    height: calc(2 * var(--u));
+    background: linear-gradient(90deg, var(--aqua), transparent);
+    opacity: .75;
+  }
+  .panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: radial-gradient(calc(700 * var(--u)) calc(140 * var(--u)) at 10% 0%, rgba(109, 243, 220, .065), transparent 70%);
+  }
+  .panel > * { position: relative; z-index: 1; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: calc(14 * var(--u)); margin-bottom: calc(14 * var(--u)); flex: 0 0 auto; }
+  .panel-title { display: flex; align-items: center; gap: calc(11 * var(--u)); margin: 0; font-size: calc(21 * var(--u)); font-weight: 650; letter-spacing: .02em; white-space: nowrap; }
+  .panel-title::before {
+    content: "";
+    width: calc(4 * var(--u));
+    height: calc(20 * var(--u));
+    border-radius: calc(2 * var(--u));
+    background: linear-gradient(var(--aqua), rgba(109, 243, 220, .15));
+    box-shadow: 0 0 calc(12 * var(--u)) rgba(109, 243, 220, .32);
+  }
+  .panel-meta { color: var(--dim); font-family: var(--font-mono); font-size: calc(13 * var(--u)); letter-spacing: .02em; white-space: nowrap; }
+
+  /* KPI strip */
+  .kpi-strip {
+    position: relative;
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    overflow: hidden;
+    border: calc(1 * var(--u)) solid var(--line);
+    border-radius: var(--radius);
+    background: linear-gradient(180deg, rgba(11, 25, 41, .9), rgba(6, 14, 25, .88));
+    box-shadow: 0 calc(20 * var(--u)) calc(54 * var(--u)) rgba(0, 0, 0, .24), inset 0 calc(1 * var(--u)) 0 rgba(255, 255, 255, .035);
+  }
+  .kpi-strip::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: calc(1 * var(--u)); background: linear-gradient(90deg, transparent, rgba(109, 243, 220, .65), transparent); opacity: .75; }
+  .kpi { position: relative; min-width: 0; padding: calc(20 * var(--u)) calc(26 * var(--u)) calc(18 * var(--u)); border-right: calc(1 * var(--u)) solid var(--line); }
+  .kpi:last-child { border-right: 0; }
+  .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: calc(8 * var(--u)); }
+  .kpi-label { color: var(--muted); font-size: calc(15 * var(--u)); letter-spacing: .05em; }
+  .kpi-signal { width: calc(6 * var(--u)); height: calc(6 * var(--u)); border-radius: calc(1 * var(--u)); background: var(--aqua); opacity: .7; }
+  .kpi-value { display: flex; align-items: baseline; gap: calc(3 * var(--u)); margin-top: calc(10 * var(--u)); font-family: var(--font-num); font-size: calc(60 * var(--u)); line-height: 1; font-weight: 700; letter-spacing: -.02em; }
+  .kpi-value .sub { margin-left: calc(2 * var(--u)); color: var(--muted); font-size: .42em; font-weight: 500; letter-spacing: 0; }
+  .kpi-value .sub sup { margin-left: calc(1 * var(--u)); color: var(--amber); font-size: .7em; }
+  .kpi-foot { min-height: calc(18 * var(--u)); margin-top: calc(8 * var(--u)); color: var(--dim); font-size: calc(13 * var(--u)); }
+  .kpi-track { height: calc(3 * var(--u)); margin-top: calc(12 * var(--u)); overflow: hidden; border-radius: calc(2 * var(--u)); background: rgba(255, 255, 255, .06); }
+  .kpi-track i { display: block; height: 100%; border-radius: calc(2 * var(--u)); background: linear-gradient(90deg, rgba(109, 243, 220, .22), var(--aqua)); }
+  .kpi.crit .kpi-value { color: var(--red); }
+  .kpi.crit .kpi-signal { background: var(--red); box-shadow: 0 0 calc(8 * var(--u)) var(--red); }
+  .kpi.crit .kpi-track i { background: linear-gradient(90deg, rgba(255, 93, 122, .2), var(--red)); }
+
+  /* overview */
+  .overview-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 2.05fr 1fr; gap: calc(22 * var(--u)); }
+  .overview-side { min-height: 0; display: grid; grid-template-rows: 1fr 1fr 1fr; gap: calc(18 * var(--u)); }
+  .host-panel { padding-bottom: calc(16 * var(--u)); }
+  .host-table { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 calc(-6 * var(--u)); }
+  .host-row {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(calc(170 * var(--u)), 1.6fr) repeat(7, minmax(calc(76 * var(--u)), .62fr));
+    align-items: center;
+    column-gap: calc(12 * var(--u));
+    padding: 0 calc(6 * var(--u));
+    border-top: calc(1 * var(--u)) solid var(--line);
+  }
+  .host-head { flex: 0 0 calc(34 * var(--u)); padding: 0 calc(6 * var(--u)) calc(8 * var(--u)); border-top: 0; color: var(--dim); font-size: calc(13 * var(--u)); letter-spacing: .06em; }
+  .host-head > div { text-align: right; }
+  .host-head > div:first-child { text-align: left; }
+  .host-id { min-width: 0; }
+  .host-line { display: flex; align-items: center; gap: calc(8 * var(--u)); min-width: 0; }
+  .role { flex: 0 0 auto; padding: calc(3 * var(--u)) calc(7 * var(--u)); border: calc(1 * var(--u)) solid rgba(109, 243, 220, .17); border-radius: calc(5 * var(--u)); background: rgba(109, 243, 220, .055); color: var(--aqua); font-size: calc(12 * var(--u)); line-height: 1.2; white-space: nowrap; }
+  .host-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(20 * var(--u)); font-weight: 650; }
+  .host-ip { display: block; margin-top: calc(3 * var(--u)); color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); }
+  .metric { min-width: 0; text-align: right; }
+  .metric .mval { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-family: var(--font-num); font-size: calc(23 * var(--u)); font-weight: 600; line-height: 1.05; letter-spacing: .01em; }
+  .metric .unit { margin-left: calc(1 * var(--u)); color: var(--dim); font-family: var(--font-sans); font-size: calc(13 * var(--u)); font-weight: 400; }
+  .metric .muted { color: var(--dim); }
+  .meter { display: block; height: calc(4 * var(--u)); margin-top: calc(8 * var(--u)); overflow: hidden; border-radius: calc(2 * var(--u)); background: rgba(255, 255, 255, .06); }
+  .meter i { display: block; height: 100%; border-radius: calc(2 * var(--u)); background: var(--aqua); opacity: .85; }
+  .meter i.warn { background: var(--amber); }
+  .meter i.crit { background: var(--red); }
+  .net { display: flex; flex-direction: column; align-items: flex-end; gap: calc(1 * var(--u)); font-family: var(--font-num); font-size: calc(17 * var(--u)); font-weight: 600; line-height: 1.15; white-space: nowrap; }
+  .net .down { color: var(--text); }
+  .net .up { color: var(--muted); }
+
+  .mini-panel { padding: calc(18 * var(--u)) calc(22 * var(--u)) calc(16 * var(--u)); }
+  .mini-panel .panel-title { font-size: calc(18 * var(--u)); gap: calc(9 * var(--u)); }
+  .mini-panel .panel-title::before { width: calc(3 * var(--u)); height: calc(17 * var(--u)); }
+  .mini-panel .panel-meta { font-size: calc(12 * var(--u)); }
+  .mini-slow-row { display: grid; grid-template-columns: calc(24 * var(--u)) minmax(0, 1fr) auto; align-items: center; gap: calc(8 * var(--u)); padding: calc(8 * var(--u)) 0; border-top: calc(1 * var(--u)) solid var(--line); }
+  .mini-slow-row:first-child { border-top: 0; padding-top: calc(2 * var(--u)); }
+  .mini-rank { color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); }
+  .mini-slow-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(18 * var(--u)); font-weight: 600; }
+  .mini-slow-ms { color: var(--text); font-family: var(--font-num); font-size: calc(26 * var(--u)); font-weight: 650; line-height: 1; white-space: nowrap; }
+  .mini-slow-ms small { margin-left: calc(3 * var(--u)); color: var(--dim); font-family: var(--font-sans); font-size: calc(11 * var(--u)); font-weight: 400; }
+  .mini-slow-row.hot .mini-slow-ms { color: var(--amber); }
+  .mini-usage-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: calc(4 * var(--u)) calc(10 * var(--u)); padding: calc(5 * var(--u)) 0; border-top: calc(1 * var(--u)) solid var(--line); }
+  .mini-usage-row:first-child { border-top: 0; padding-top: calc(2 * var(--u)); }
+  .mini-usage-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(17 * var(--u)); }
+  .mini-usage-label span { margin-left: calc(6 * var(--u)); color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); }
+  .mini-usage-pct { color: var(--text); font-family: var(--font-num); font-size: calc(26 * var(--u)); font-weight: 650; line-height: 1; white-space: nowrap; }
+  .mini-usage-pct .unit { margin-left: calc(1 * var(--u)); color: var(--dim); font-family: var(--font-sans); font-size: calc(12 * var(--u)); font-weight: 400; }
+  .mini-usage-track { position: relative; grid-column: 1 / -1; height: calc(4 * var(--u)); overflow: hidden; border-radius: calc(3 * var(--u)); background: rgba(255, 255, 255, .06); }
+  .mini-usage-track i { display: block; height: 100%; border-radius: calc(3 * var(--u)); background: linear-gradient(90deg, rgba(109, 243, 220, .28), var(--aqua)); }
+  .mini-usage-track i.warn { background: linear-gradient(90deg, rgba(255, 179, 92, .22), var(--amber)); }
+  .mini-usage-track i.crit { background: linear-gradient(90deg, rgba(255, 93, 122, .22), var(--red)); }
+  .mini-usage-track b { position: absolute; top: 0; bottom: 0; left: 85%; width: calc(1 * var(--u)); background: rgba(255, 255, 255, .32); }
+  .mini-collection-big { display: flex; align-items: baseline; gap: calc(4 * var(--u)); margin-top: calc(4 * var(--u)); font-family: var(--font-num); font-size: calc(56 * var(--u)); font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+  .mini-collection-big .sub { color: var(--muted); font-size: .42em; font-weight: 500; letter-spacing: 0; }
+  .mini-collection-big .sub sup { color: var(--amber); font-size: .7em; margin-left: calc(1 * var(--u)); }
+  .mini-collection-foot { margin-top: calc(7 * var(--u)); color: var(--dim); font-size: calc(13 * var(--u)); }
+  .mini-chips { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)); margin-top: calc(11 * var(--u)); }
+  .chip-stat { display: inline-flex; align-items: center; gap: calc(7 * var(--u)); padding: calc(7 * var(--u)) calc(10 * var(--u)); border: calc(1 * var(--u)) solid var(--line); border-radius: calc(8 * var(--u)); background: rgba(5, 12, 22, .36); color: var(--muted); font-size: calc(12 * var(--u)); white-space: nowrap; }
+  .chip-stat b { color: var(--text); font-family: var(--font-num); font-size: calc(18 * var(--u)); font-weight: 600; line-height: 1; }
+  .chip-stat b.ok { color: var(--aqua); }
+
+  /* shared slow/probe */
+  .slow-loc { display: inline-block; margin-left: calc(8 * var(--u)); padding: calc(3 * var(--u)) calc(8 * var(--u)); border: calc(1 * var(--u)) solid rgba(109, 243, 220, .13); border-radius: calc(999 * var(--u)); background: rgba(109, 243, 220, .06); color: var(--aqua); font-family: var(--font-mono); font-size: calc(12 * var(--u)); font-weight: 500; vertical-align: calc(2 * var(--u)); }
+  .probe-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.58fr 1fr; gap: calc(20 * var(--u)); }
+  .probe-matrix { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .matrix-row { display: grid; grid-template-columns: minmax(calc(170 * var(--u)), 1.25fr) repeat(3, minmax(calc(96 * var(--u)), .55fr)); align-items: center; gap: calc(10 * var(--u)); }
+  .matrix-head { flex: 0 0 calc(38 * var(--u)); padding-bottom: calc(8 * var(--u)); color: var(--dim); font-size: calc(13 * var(--u)); letter-spacing: .05em; }
+  .matrix-head .matrix-domain { text-align: left; }
+  .probe-matrix .matrix-row:not(.matrix-head) { flex: 1; min-height: 0; border-top: calc(1 * var(--u)) solid var(--line); }
+  .matrix-loc { display: flex; flex-direction: column; align-items: flex-end; gap: calc(2 * var(--u)); text-align: right; }
+  .matrix-loc small { color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); font-weight: 400; letter-spacing: 0; }
+  .matrix-domain { display: flex; flex-direction: column; gap: calc(3 * var(--u)); min-width: 0; }
+  .domain-short { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(20 * var(--u)); font-weight: 650; }
+  .domain-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); }
+  .probe-cell { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: calc(5 * var(--u)); min-height: calc(52 * var(--u)); margin: calc(4 * var(--u)) 0; padding: calc(6 * var(--u)) calc(8 * var(--u)) calc(12 * var(--u)); overflow: hidden; border: calc(1 * var(--u)) solid rgba(109, 243, 220, .13); border-radius: calc(12 * var(--u)); background: linear-gradient(180deg, rgba(109, 243, 220, .095), rgba(109, 243, 220, .03)); color: var(--aqua); font-family: var(--font-num); font-size: calc(22 * var(--u)); font-weight: 600; line-height: 1; }
+  .probe-dot { width: calc(7 * var(--u)); height: calc(7 * var(--u)); margin-right: auto; border-radius: 50%; background: currentColor; box-shadow: 0 0 calc(9 * var(--u)) currentColor; opacity: .9; }
+  .probe-cell .unit { margin-left: calc(1 * var(--u)); color: var(--dim); font-family: var(--font-sans); font-size: calc(13 * var(--u)); font-weight: 400; }
+  .probe-cell.fail { border-color: rgba(255, 93, 122, .35); background: rgba(255, 93, 122, .08); color: var(--red); }
+  .probe-cell.slow { border-color: rgba(255, 179, 92, .28); background: linear-gradient(180deg, rgba(255, 179, 92, .1), rgba(255, 179, 92, .03)); color: var(--amber); }
+  .probe-cell-bar { position: absolute; left: calc(8 * var(--u)); right: calc(8 * var(--u)); bottom: calc(5 * var(--u)); height: calc(2 * var(--u)); overflow: hidden; border-radius: calc(1 * var(--u)); background: rgba(255, 255, 255, .06); }
+  .probe-cell-bar i { display: block; height: 100%; border-radius: calc(1 * var(--u)); background: var(--aqua); opacity: .7; }
+  .probe-cell-bar i.warn { background: var(--amber); }
+  .probe-cell-bar i.crit { background: var(--red); }
+  .latency-panel .loc-stats { flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(12 * var(--u)); margin-bottom: calc(16 * var(--u)); }
+  .loc-stat { padding: calc(14 * var(--u)) calc(16 * var(--u)); border: calc(1 * var(--u)) solid var(--line); border-radius: calc(14 * var(--u)); background: rgba(5, 12, 22, .34); }
+  .loc-top { display: flex; align-items: baseline; justify-content: space-between; gap: calc(6 * var(--u)); }
+  .loc-name { color: var(--muted); font-family: var(--font-mono); font-size: calc(14 * var(--u)); }
+  .loc-ok { color: var(--dim); font-family: var(--font-mono); font-size: calc(11 * var(--u)); white-space: nowrap; }
+  .loc-val { margin-top: calc(4 * var(--u)); font-family: var(--font-num); font-size: calc(38 * var(--u)); font-weight: 650; line-height: 1; }
+  .loc-val small { margin-left: calc(3 * var(--u)); color: var(--dim); font-family: var(--font-sans); font-size: calc(13 * var(--u)); font-weight: 400; }
+  .loc-track { height: calc(3 * var(--u)); margin-top: calc(9 * var(--u)); overflow: hidden; border-radius: calc(2 * var(--u)); background: rgba(255, 255, 255, .06); }
+  .loc-track i { display: block; height: 100%; border-radius: calc(2 * var(--u)); background: linear-gradient(90deg, rgba(109, 243, 220, .22), var(--aqua)); }
+  .loc-meta { display: flex; justify-content: space-between; gap: calc(4 * var(--u)); margin-top: calc(8 * var(--u)); color: var(--dim); font-family: var(--font-mono); font-size: calc(10 * var(--u)); line-height: 1; white-space: nowrap; }
+  .latency-panel .slow-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .latency-panel .slow-row { flex: 1; min-height: 0; }
+  .slow-row { display: grid; grid-template-columns: calc(30 * var(--u)) minmax(0, 1fr) auto; align-items: center; gap: calc(3 * var(--u)) calc(10 * var(--u)); padding: calc(6 * var(--u)) 0; border-top: calc(1 * var(--u)) solid var(--line); }
+  .slow-row:first-child { border-top: 0; }
+  .slow-rank { color: var(--dim); font-family: var(--font-mono); font-size: calc(14 * var(--u)); }
+  .slow-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(20 * var(--u)); font-weight: 600; }
+  .slow-ms { color: var(--text); font-family: var(--font-num); font-size: calc(32 * var(--u)); font-weight: 650; line-height: 1; white-space: nowrap; }
+  .slow-ms small { margin-left: calc(3 * var(--u)); color: var(--dim); font-family: var(--font-sans); font-size: calc(13 * var(--u)); font-weight: 400; }
+  .slow-track { grid-column: 2 / -1; height: calc(5 * var(--u)); margin-top: calc(5 * var(--u)); overflow: hidden; border-radius: calc(2 * var(--u)); background: rgba(255, 255, 255, .055); }
+  .slow-fill { display: block; height: 100%; border-radius: calc(2 * var(--u)); background: linear-gradient(90deg, rgba(109, 243, 220, .22), var(--aqua)); }
+  .slow-row.hot .slow-fill { background: linear-gradient(90deg, rgba(255, 179, 92, .2), var(--amber)); }
+  .slow-row.hot .slow-ms { color: var(--amber); }
+
+  /* shared stat strip */
+  .stat-strip { flex: 0 0 auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(18 * var(--u)); }
+  .stat-card { display: flex; flex-direction: column; justify-content: center; min-height: calc(130 * var(--u)); padding: calc(16 * var(--u)) calc(24 * var(--u)); border: calc(1 * var(--u)) solid var(--line); border-radius: calc(18 * var(--u)); background: linear-gradient(180deg, rgba(10, 22, 37, .9), rgba(6, 14, 25, .9)); box-shadow: inset 0 calc(1 * var(--u)) 0 rgba(255, 255, 255, .03); }
+  .stat-card .label { color: var(--muted); font-size: calc(14 * var(--u)); letter-spacing: .04em; }
+  .stat-card .value { margin-top: calc(4 * var(--u)); font-family: var(--font-num); font-size: calc(52 * var(--u)); font-weight: 700; line-height: 1; letter-spacing: -.01em; }
+  .stat-card .value small { margin-left: calc(4 * var(--u)); color: var(--dim); font-family: var(--font-sans); font-size: calc(14 * var(--u)); font-weight: 400; letter-spacing: 0; }
+  .stat-card .foot { margin-top: calc(5 * var(--u)); color: var(--dim); font-size: calc(12 * var(--u)); }
+  .stat-card .value.ok { color: var(--aqua); }
+  .stat-card .value.warn { color: var(--amber); }
+  .stat-card .value.crit { color: var(--red); }
+  .stat-strip.storage-stats, .stat-strip.dense-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: calc(14 * var(--u)); }
+  .storage-stats .stat-card, .dense-stats .stat-card { min-height: calc(122 * var(--u)); padding: calc(14 * var(--u)) calc(20 * var(--u)); }
+  .storage-stats .stat-card .label, .dense-stats .stat-card .label { font-size: calc(13 * var(--u)); }
+  .storage-stats .stat-card .value, .dense-stats .stat-card .value { font-size: calc(46 * var(--u)); }
+  .storage-stats .stat-card .foot, .dense-stats .stat-card .foot { font-size: calc(12 * var(--u)); }
+
+  /* containers */
+  .container-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.12fr 1.12fr .95fr; gap: calc(16 * var(--u)); }
+  .container-side { min-height: 0; display: grid; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: calc(16 * var(--u)); }
+  .container-side .container-panel { padding: calc(16 * var(--u)) calc(18 * var(--u)) calc(12 * var(--u)); }
+  .container-side .panel-head { margin-bottom: calc(8 * var(--u)); }
+  .container-side .panel-title { font-size: calc(19 * var(--u)); }
+  .container-side .panel-meta { font-size: calc(11 * var(--u)); }
+  .container-side .big-container-row { padding: calc(5 * var(--u)) 0; gap: calc(2 * var(--u)) calc(8 * var(--u)); }
+  .container-side .cname { font-size: calc(18 * var(--u)); }
+  .container-side .chost { margin-left: calc(6 * var(--u)); padding: calc(2 * var(--u)) calc(5 * var(--u)); font-size: calc(10 * var(--u)); vertical-align: calc(1 * var(--u)); }
+  .container-side .cval { font-size: calc(26 * var(--u)); }
+  .container-side .cval small { font-size: calc(12 * var(--u)); }
+  .container-side .ctrack { height: calc(3 * var(--u)); margin-top: calc(1 * var(--u)); }
+  .container-panel .container-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .big-container-row { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(12 * var(--u)); align-content: center; gap: calc(3 * var(--u)) calc(12 * var(--u)); padding: calc(7 * var(--u)) 0; border-top: calc(1 * var(--u)) solid var(--line); }
+  .big-container-row:first-child { border-top: 0; }
+  .container-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cname { font-size: calc(22 * var(--u)); font-weight: 600; }
+  .chost { display: inline-block; margin-left: calc(9 * var(--u)); padding: calc(3 * var(--u)) calc(7 * var(--u)); border: calc(1 * var(--u)) solid var(--line); border-radius: calc(5 * var(--u)); color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); font-weight: 400; vertical-align: calc(2 * var(--u)); }
+  .cval { color: var(--text); font-family: var(--font-num); font-size: calc(34 * var(--u)); font-weight: 650; line-height: 1; text-align: right; white-space: nowrap; }
+  .cval small { margin-left: calc(3 * var(--u)); color: var(--dim); font-family: var(--font-sans); font-size: calc(14 * var(--u)); font-weight: 400; }
+  .cmeta { grid-column: 1 / -1; color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); line-height: 1.1; white-space: nowrap; }
+  .cmeta b { color: var(--muted); font-weight: 500; }
+  .ctrack { grid-column: 1 / -1; height: calc(4 * var(--u)); margin-top: calc(2 * var(--u)); overflow: hidden; border-radius: calc(2 * var(--u)); background: rgba(255, 255, 255, .06); }
+  .ctrack i { display: block; height: 100%; border-radius: calc(2 * var(--u)); background: linear-gradient(90deg, rgba(109, 243, 220, .24), var(--aqua)); }
+  .cnet { display: flex; align-items: baseline; justify-content: flex-end; gap: calc(9 * var(--u)); font-family: var(--font-num); font-size: calc(21 * var(--u)); font-weight: 650; line-height: 1; white-space: nowrap; }
+  .cnet .rx { color: var(--aqua); }
+  .cnet .tx { color: var(--muted); }
+
+  /* storage */
+  .storage-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1.35fr; gap: calc(20 * var(--u)); }
+  .fs-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .fs-row { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: calc(3 * var(--u)) calc(12 * var(--u)); padding: calc(5 * var(--u)) 0; border-top: calc(1 * var(--u)) solid var(--line); }
+  .fs-row:first-child { border-top: 0; }
+  .fs-head { display: flex; align-items: baseline; gap: calc(8 * var(--u)); min-width: 0; overflow: hidden; white-space: nowrap; }
+  .fs-host { flex: 0 0 auto; color: var(--text); font-size: calc(18 * var(--u)); font-weight: 600; }
+  .fs-device { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); }
+  .fs-type { flex: 0 0 auto; padding: calc(1 * var(--u)) calc(5 * var(--u)); border: calc(1 * var(--u)) solid var(--line); border-radius: calc(4 * var(--u)); color: var(--dim); font-family: var(--font-mono); font-size: calc(10 * var(--u)); line-height: 1.2; text-transform: uppercase; }
+  .fs-pct { color: var(--text); font-family: var(--font-num); font-size: calc(30 * var(--u)); font-weight: 650; line-height: 1; white-space: nowrap; }
+  .fs-pct .unit { margin-left: calc(1 * var(--u)); color: var(--dim); font-family: var(--font-sans); font-size: calc(13 * var(--u)); font-weight: 400; }
+  .fs-pct.warn { color: var(--amber); }
+  .fs-pct.crit { color: var(--red); }
+  .fs-detail { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-family: var(--font-mono); font-size: calc(12 * var(--u)); line-height: 1.15; white-space: nowrap; }
+  .fs-track { position: relative; grid-column: 1 / -1; height: calc(5 * var(--u)); overflow: hidden; border-radius: calc(3 * var(--u)); background: rgba(255, 255, 255, .06); }
+  .fs-track i { display: block; height: 100%; border-radius: calc(3 * var(--u)); background: linear-gradient(90deg, rgba(109, 243, 220, .28), var(--aqua)); }
+  .fs-track i.warn { background: linear-gradient(90deg, rgba(255, 179, 92, .22), var(--amber)); }
+  .fs-track i.crit { background: linear-gradient(90deg, rgba(255, 93, 122, .22), var(--red)); }
+  .fs-track b { position: absolute; top: 0; bottom: 0; left: 85%; width: calc(1 * var(--u)); background: rgba(255, 255, 255, .32); }
+  .smart-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: calc(12 * var(--u)); }
+  .smart-card { min-width: 0; display: flex; flex-direction: column; padding: calc(11 * var(--u)) calc(12 * var(--u)) calc(9 * var(--u)); border: calc(1 * var(--u)) solid rgba(109, 243, 220, .12); border-radius: calc(14 * var(--u)); background: rgba(109, 243, 220, .05); }
+  .smart-card.warn { border-color: rgba(255, 179, 92, .28); background: rgba(255, 179, 92, .05); }
+  .smart-card.crit { border-color: rgba(255, 93, 122, .35); background: rgba(255, 93, 122, .06); }
+  .smart-head { display: flex; align-items: center; gap: calc(7 * var(--u)); min-width: 0; }
+  .smart-dev { flex: 0 0 auto; color: var(--text); font-family: var(--font-mono); font-size: calc(15 * var(--u)); font-weight: 600; line-height: 1; }
+  .smart-model { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: calc(12 * var(--u)); }
+  .smart-dot { flex: 0 0 auto; width: calc(7 * var(--u)); height: calc(7 * var(--u)); border-radius: 50%; background: var(--aqua); box-shadow: 0 0 calc(8 * var(--u)) rgba(109, 243, 220, .7); }
+  .smart-card.warn .smart-dot { background: var(--amber); box-shadow: 0 0 calc(8 * var(--u)) rgba(255, 179, 92, .6); }
+  .smart-card.crit .smart-dot { background: var(--red); box-shadow: 0 0 calc(8 * var(--u)) rgba(255, 93, 122, .6); }
+  .smart-temp { margin-top: calc(4 * var(--u)); color: var(--aqua); font-family: var(--font-num); font-size: calc(42 * var(--u)); font-weight: 650; line-height: 1; }
+  .smart-temp small { margin-left: calc(1 * var(--u)); color: var(--dim); font-family: var(--font-sans); font-size: calc(12 * var(--u)); font-weight: 400; }
+  .smart-temp.warn { color: var(--amber); }
+  .smart-temp.crit { color: var(--red); }
+  .smart-stats { flex: 1; min-height: 0; margin-top: calc(7 * var(--u)); display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 0 calc(10 * var(--u)); }
+  .smart-stat { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: calc(4 * var(--u)); border-top: calc(1 * var(--u)) solid rgba(255, 255, 255, .055); }
+  .smart-stat .lbl { color: var(--dim); font-size: calc(11 * var(--u)); line-height: 1; white-space: nowrap; }
+  .smart-stat .val { color: var(--muted); font-family: var(--font-num); font-size: calc(15 * var(--u)); line-height: 1; white-space: nowrap; }
+  .smart-stat .val.warn { color: var(--amber); }
+  .smart-stat .val.crit { color: var(--red); }
+
+  /* collection */
+  .collection-layout { height: 100%; min-height: 0; display: grid; grid-template-columns: 1.45fr 1fr; gap: calc(22 * var(--u)); }
+  .job-panel .job-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .job-row { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: calc(8 * var(--u)) calc(14 * var(--u)); padding: calc(10 * var(--u)) 0; border-top: calc(1 * var(--u)) solid var(--line); }
+  .job-row:first-child { border-top: 0; }
+  .job-name { color: var(--muted); font-size: calc(21 * var(--u)); }
+  .job-val { color: var(--text); font-family: var(--font-num); font-size: calc(36 * var(--u)); font-weight: 650; line-height: 1; text-align: right; white-space: nowrap; }
+  .job-val .unit { color: var(--dim); font-family: var(--font-sans); font-size: calc(14 * var(--u)); font-weight: 400; }
+  .job-track { grid-column: 1 / -1; height: calc(5 * var(--u)); overflow: hidden; border-radius: calc(2 * var(--u)); background: rgba(255, 255, 255, .06); }
+  .job-track i { display: block; height: 100%; border-radius: calc(2 * var(--u)); background: linear-gradient(90deg, rgba(109, 243, 220, .2), var(--aqua)); }
+  .job-foot { margin-top: calc(10 * var(--u)); color: var(--dim); font-size: calc(12 * var(--u)); }
+  .collection-side { min-height: 0; display: grid; grid-template-rows: .95fr 1.05fr; gap: calc(20 * var(--u)); }
+  .caddy-stats { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: calc(14 * var(--u)); }
+  .caddy-stat { display: flex; flex-direction: column; justify-content: center; padding: calc(18 * var(--u)); border: calc(1 * var(--u)) solid var(--line); border-radius: calc(16 * var(--u)); background: rgba(5, 12, 22, .35); }
+  .caddy-stat .label { color: var(--muted); font-size: calc(15 * var(--u)); }
+  .caddy-stat .value { margin-top: calc(6 * var(--u)); font-family: var(--font-num); font-size: calc(46 * var(--u)); font-weight: 650; line-height: 1; }
+  .caddy-stat .value.ok { color: var(--aqua); }
+  .caddy-stat .sub { margin-top: calc(5 * var(--u)); color: var(--dim); font-size: calc(12 * var(--u)); }
+  .offline-list.wall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(10 * var(--u)); }
+  .offline-chip { padding: calc(10 * var(--u)) calc(12 * var(--u)); border: calc(1 * var(--u)) solid var(--line); border-radius: calc(8 * var(--u)); background: rgba(5, 12, 22, .35); color: var(--dim); font-family: var(--font-mono); font-size: calc(15 * var(--u)); line-height: 1.2; white-space: nowrap; }
+  .offline-note { margin-top: calc(14 * var(--u)); color: var(--dim); font-size: calc(12 * var(--u)); }
+
+  .wall-footer {
+    flex: 0 0 calc(44 * var(--u));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(20 * var(--u));
+    margin-top: calc(14 * var(--u));
+    color: var(--dim);
+    font-size: calc(13 * var(--u));
+  }
+  .footer-source { font-family: var(--font-mono); font-size: calc(12 * var(--u)); letter-spacing: .02em; white-space: nowrap; }
+  .footer-source span { margin: 0 calc(4 * var(--u)); color: var(--dim); }
+  .pager { display: flex; align-items: center; gap: calc(2 * var(--u)); height: 100%; }
+  .pager-item { position: relative; appearance: none; display: flex; align-items: center; gap: calc(7 * var(--u)); height: 100%; padding: calc(8 * var(--u)) calc(16 * var(--u)) calc(14 * var(--u)); border: 0; background: transparent; color: var(--dim); font: inherit; font-size: calc(14 * var(--u)); cursor: pointer; transition: color .2s ease; }
+  .pager-item:hover { color: var(--muted); }
+  .pager-item .num { font-family: var(--font-mono); font-size: calc(10 * var(--u)); opacity: .75; }
+  .pager-item.active { color: var(--text); }
+  .pager-item .line { position: absolute; left: calc(14 * var(--u)); right: calc(14 * var(--u)); bottom: calc(2 * var(--u)); height: calc(2 * var(--u)); overflow: hidden; border-radius: calc(2 * var(--u)); background: rgba(255, 255, 255, .06); }
+  .pager-item .line i { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, rgba(109, 243, 220, .25), var(--aqua)); transform-origin: left; transform: scaleX(0); }
+  .pager-item.active .line i { animation: pagerFill 12s linear forwards; }
+  .pager-item:focus-visible { outline: calc(2 * var(--u)) solid var(--aqua); outline-offset: calc(2 * var(--u)); }
+  @keyframes pagerFill { to { transform: scaleX(1); } }
+  .footer-auto { display: flex; align-items: center; gap: calc(7 * var(--u)); font-size: calc(12 * var(--u)); white-space: nowrap; }
+  .footer-auto b { color: var(--muted); font-family: var(--font-mono); font-weight: 500; }
+  .auto-dot { width: calc(6 * var(--u)); height: calc(6 * var(--u)); border-radius: 50%; background: var(--aqua); box-shadow: 0 0 calc(8 * var(--u)) var(--aqua); animation: pulse 2.4s ease-in-out infinite; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .orb, .scan, .chip .dot, .auto-dot { animation: none; }
+    .pages-track { transition: none; }
+    .pager-item.active .line i { animation: none; transform: scaleX(1); }
+  }
+</style>
+</head>
+<body>
+<div class="viewport">
+  <main class="stage" id="stage">
+    <div class="ambient" aria-hidden="true">
+      <span class="orb orb-a"></span>
+      <span class="orb orb-b"></span>
+      <span class="orb orb-c"></span>
+      <span class="grid"></span>
+      <span class="scan"></span>
+    </div>
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none">
+            <path d="M24 3.5 41.5 13.6v20.8L24 44.5 6.5 34.4V13.6L24 3.5Z" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M12.5 26h7.2l2.8-9.4 4.9 16 3.1-7.6h5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1>服务端监控</h1>
+          <p class="brand-sub">StarsL-JOB-node</p>
+        </div>
+      </div>
+      <div class="page-heading">
+        <span class="page-index" id="page-index">01 / 04</span>
+        <h2 class="page-title" id="page-title">全局总览</h2>
+      </div>
+      <div class="top-meta">
+        <span class="chip" id="snap-chip"><span class="dot"></span>快照 <b id="snap-time">--</b></span>
+        <span class="chip">1h 窗口</span>
+      </div>
+    </header>
+
+    <div class="pages-viewport">
+      <div class="pages-track" id="pages-track"></div>
+    </div>
+
+    <footer class="wall-footer">
+      <div class="footer-source" id="footer-source">Prometheus</div>
+      <nav class="pager" id="pager" aria-label="大屏分页"></nav>
+      <div class="footer-auto"><span class="auto-dot"></span>自动轮播 <b>12s</b></div>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  let S = null;
+  let k = null;
+  let p = null;
+  let hostName = {};
+  const $ = (sel) => document.querySelector(sel);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[ch]));
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const pad = (value) => String(value).padStart(2, "0");
+  const INTERVAL = 12000;
+  const DEFAULT_REFRESH_MS = 15000;
+
+  function formatTime(iso) {
+    const d = new Date(iso);
+    return pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  /* ---------- shared pieces ---------- */
+  function kpiHtml() {
+    const defs = [
+      { label: "在线主机", num: k.hosts_up, total: k.hosts_total, foot: "全部在线", ratio: k.hosts_up / k.hosts_total, crit: k.hosts_up < k.hosts_total },
+      { label: "运行容器", num: k.containers, foot: "OOM " + k.oom, ratio: 1, crit: k.oom > 0 },
+      { label: "探测成功率", num: k.probes_ok, total: k.probes_total, foot: "3 观测点", ratio: k.probes_ok / k.probes_total, crit: k.probes_ok < k.probes_total },
+      { label: "容量告警", num: k.capacity_alerts, foot: "≥85% 设备", ratio: k.capacity_alerts === 0 ? 1 : .25, crit: k.capacity_alerts > 0 },
+      { label: "SMART 异常", num: k.smart_abnormal, foot: S.storage.smart_total + " 盘", ratio: k.smart_abnormal === 0 ? 1 : .25, crit: k.smart_abnormal > 0 },
+      { label: "采集健康", num: k.collection_up, total: k.collection_total, foot: "5 类采集", ratio: k.collection_up / k.collection_total, crit: k.collection_up < k.collection_total, star: true }
+    ];
+    return '<section class="kpi-strip" aria-label="核心指标">' + defs.map((item) => {
+      const total = item.total !== undefined ? '<span class="sub">/' + esc(item.total) + (item.star ? '<sup>*</sup>' : '') + '</span>' : '';
+      return '<div class="kpi' + (item.crit ? ' crit' : '') + '">'
+        + '<div class="kpi-top"><span class="kpi-label">' + esc(item.label) + '</span><span class="kpi-signal"></span></div>'
+        + '<div class="kpi-value"><span>' + esc(item.num) + '</span>' + total + '</div>'
+        + '<div class="kpi-foot">' + esc(item.foot) + '</div>'
+        + '<div class="kpi-track"><i style="width:' + clamp(item.ratio * 100, 0, 100).toFixed(1) + '%"></i></div>'
+        + '</div>';
+    }).join("") + '</section>';
+  }
+
+  function meter(value, cls) {
+    if (value === null || value === undefined) return "";
+    return '<span class="meter"><i class="' + (cls || '') + '" style="width:' + clamp(value, 0, 100).toFixed(1) + '%"></i></span>';
+  }
+  function hostMetric(label, valueHtml, pct, cls) {
+    return '<div class="metric" data-label="' + esc(label) + '"><span class="mval">' + valueHtml + '</span>' + meter(pct, cls) + '</div>';
+  }
+  function hostRow(h) {
+    const loadPer = h.cores ? h.load / h.cores : 0;
+    const cpuCls = h.cpu >= 95 ? "crit" : h.cpu >= 85 ? "warn" : "";
+    const memCls = h.mem >= 95 ? "crit" : h.mem >= 85 ? "warn" : "";
+    const diskCls = h.disk === null ? "" : h.disk >= 90 ? "crit" : h.disk >= 85 ? "warn" : "";
+    const ioCls = h.io >= 90 ? "crit" : h.io >= 70 ? "warn" : "";
+    const loadCls = loadPer >= 1.5 ? "crit" : loadPer >= 1 ? "warn" : "";
+    return '<div class="host-row">'
+      + '<div class="host-id"><div class="host-line"><span class="role">' + esc(h.role) + '</span><span class="host-name">' + esc(h.name) + '</span></div><span class="host-ip">' + esc(h.ip) + '</span></div>'
+      + hostMetric("CPU", h.cpu.toFixed(1) + '<span class="unit">%</span>', h.cpu, cpuCls)
+      + hostMetric("内存", h.mem.toFixed(1) + '<span class="unit">%</span>', h.mem, memCls)
+      + hostMetric("负载/核", loadPer.toFixed(2), loadPer * 100, loadCls)
+      + (h.disk === null ? '<div class="metric"><span class="mval muted">—</span></div>' : hostMetric("磁盘", h.disk.toFixed(1) + '<span class="unit">%</span>', h.disk, diskCls))
+      + hostMetric("IO", h.io.toFixed(1) + '<span class="unit">%</span>', h.io, ioCls)
+      + '<div class="metric"><div class="net"><span class="down">↓' + h.rx_mbps.toFixed(1) + '</span><span class="up">↑' + h.tx_mbps.toFixed(1) + '</span></div></div>'
+      + hostMetric("运行", h.uptime_days.toFixed(1) + '<span class="unit">d</span>', null, "")
+      + '</div>';
+  }
+
+  function miniSlowRows() {
+    return p.slowest.slice(0, 3).map((item, index) => {
+      const hot = item.ms >= 500;
+      return '<div class="mini-slow-row' + (hot ? ' hot' : '') + '"><span class="mini-rank">' + pad(index + 1) + '</span>'
+        + '<div class="mini-slow-name">' + esc(item.domain) + '<span class="slow-loc">' + esc(item.location) + '</span></div>'
+        + '<span class="mini-slow-ms">' + Math.round(item.ms) + '<small>ms</small></span></div>';
+    }).join("");
+  }
+
+  function miniUsageRows() {
+    return S.storage.top3.map((u) => {
+      const cls = u.pct >= 90 ? "crit" : u.pct >= 85 ? "warn" : "";
+      return '<div class="mini-usage-row"><div class="mini-usage-label">' + esc(hostName[u.instance] || u.instance) + '<span>' + esc(u.device) + '</span></div>'
+        + '<div class="mini-usage-pct">' + u.pct.toFixed(1) + '<span class="unit">%</span></div>'
+        + '<div class="mini-usage-track"><i class="' + cls + '" style="width:' + clamp(u.pct, 0, 100).toFixed(1) + '%"></i><b></b></div></div>';
+    }).join("");
+  }
+
+  function shortModel(name) {
+    const token = String(name || "").trim().split(/\s+/).pop();
+    return token ? token.split("-")[0] : "—";
+  }
+  function formatBytes(bytes) {
+    if (bytes === null || bytes === undefined) return "—";
+    if (bytes >= 1e12) return Math.round(bytes / 1e12) + "T";
+    return Math.round(bytes / 1e9) + "G";
+  }
+  function formatStorageBytes(bytes) {
+    if (bytes === null || bytes === undefined) return "—";
+    const units = [["TiB", 1099511627776], ["GiB", 1073741824], ["MiB", 1048576], ["KiB", 1024]];
+    for (let i = 0; i < units.length; i++) {
+      if (bytes >= units[i][1]) {
+        const value = bytes / units[i][1];
+        return (value >= 100 ? Math.round(value) : value.toFixed(1)) + " " + units[i][0];
+      }
+    }
+    return Math.round(bytes) + " B";
+  }
+  function formatInt(value) {
+    return value === null || value === undefined ? "—" : Number(value).toLocaleString("en-US");
+  }
+
+  /* ---------- page 1: overview ---------- */
+  function pageOverview() {
+    return '<section class="page" aria-label="全局总览">'
+      + kpiHtml()
+      + '<div class="overview-grid">'
+      + '<section class="panel host-panel"><header class="panel-head"><h2 class="panel-title">主机资源</h2><span class="panel-meta">' + S.hosts.length + ' 台</span></header>'
+      + '<div class="host-table"><div class="host-row host-head"><div>主机</div><div>CPU</div><div>内存</div><div>负载/核</div><div>磁盘</div><div>IO</div><div>网络 Mbps</div><div>运行</div></div>'
+      + S.hosts.map(hostRow).join("") + '</div></section>'
+      + '<div class="overview-side">'
+      + '<section class="panel mini-panel"><header class="panel-head"><h2 class="panel-title">最慢探测</h2><span class="panel-meta">Top3 · ms</span></header>' + miniSlowRows() + '</section>'
+      + '<section class="panel mini-panel"><header class="panel-head"><h2 class="panel-title">容量 Top3</h2><span class="panel-meta">阈值 85%</span></header>' + miniUsageRows() + '</section>'
+      + '<section class="panel mini-panel"><header class="panel-head"><h2 class="panel-title">采集健康</h2><span class="panel-meta">5 类采集</span></header>'
+      + '<div class="mini-collection-big"><span>' + k.collection_up + '</span><span class="sub">/' + k.collection_total + '<sup>*</sup></span></div>'
+      + '<div class="mini-collection-foot">历史下线 ' + S.collection.down_nodes.length + ' 个 · 预期目标 ' + k.collection_total + ' 个</div>'
+      + '<div class="mini-chips"><span class="chip-stat">Caddy reload <b class="' + (S.collection.caddy_reload_ok === S.collection.caddy_reload_total ? "ok" : "") + '">' + S.collection.caddy_reload_ok + '/' + S.collection.caddy_reload_total + '</b></span>'
+      + '<span class="chip-stat">upstream <b class="' + (S.collection.caddy_upstream_ok === S.collection.caddy_upstream_total ? "ok" : "") + '">' + S.collection.caddy_upstream_ok + '/' + S.collection.caddy_upstream_total + '</b></span></div>'
+      + '</section>'
+      + '</div></div></section>';
+  }
+
+  /* ---------- page 2: probes ---------- */
+  function pageProbes() {
+    const cells = [];
+    p.domains.forEach((domain) => p.locations.forEach((loc) => {
+      const c = domain.cells[loc];
+      if (c) cells.push({ domain: domain.short, full: domain.domain, loc, ok: c.ok, ms: c.ms });
+    }));
+    const failed = cells.filter((c) => !c.ok).length;
+    const avgAll = cells.length ? cells.reduce((sum, c) => sum + c.ms, 0) / cells.length : 0;
+    const slowest = cells.reduce((a, b) => (b.ms > a.ms ? b : a), { ms: 0, domain: "—", loc: "—" });
+    const slowLoc = p.locations.reduce((a, b) => (p.location_avg[b] > p.location_avg[a] ? b : a), p.locations[0]);
+    const fastLoc = p.locations.reduce((a, b) => (p.location_avg[b] < p.location_avg[a] ? b : a), p.locations[0]);
+    const maxCell = Math.max.apply(null, cells.map((c) => c.ms).concat([1]));
+    const maxAvg = Math.max.apply(null, p.locations.map((loc) => p.location_avg[loc]).concat([1]));
+    const head = '<div class="matrix-row matrix-head"><div class="matrix-domain">域名</div>'
+      + p.locations.map((loc) => '<div class="matrix-loc"><span>' + esc(loc) + '</span><small>' + Math.round(p.location_avg[loc]) + ' ms</small></div>').join("")
+      + '</div>';
+    const rows = p.domains.map((domain) => {
+      const cells = p.locations.map((loc) => {
+        const c = domain.cells[loc];
+        if (!c) return '<div class="probe-cell fail">—</div>';
+        const slow = c.ms >= 500;
+        const cls = !c.ok ? "fail" : slow ? "slow" : "ok";
+        const barCls = !c.ok ? "crit" : slow ? "warn" : "";
+        const barPct = clamp(c.ms / maxCell * 100, 3, 100).toFixed(1);
+        return '<div class="probe-cell ' + cls + '" title="' + esc(domain.domain + " · " + loc + " · " + Math.round(c.ms) + " ms · " + (c.ok ? "成功" : "失败")) + '"><span class="probe-dot"></span><span>' + Math.round(c.ms) + '</span><span class="unit">ms</span><span class="probe-cell-bar"><i class="' + barCls + '" style="width:' + barPct + '%"></i></span></div>';
+      }).join("");
+      return '<div class="matrix-row"><div class="matrix-domain"><span class="domain-short">' + esc(domain.short) + '</span><span class="domain-host">' + esc(domain.domain) + '</span></div>' + cells + '</div>';
+    }).join("");
+    const locStats = p.locations.map((loc) => {
+      const list = p.domains.map((d) => d.cells[loc]).filter(Boolean);
+      const okCount = list.filter((c) => c.ok).length;
+      const minMs = list.length ? Math.min.apply(null, list.map((c) => c.ms)) : 0;
+      const maxMs = list.length ? Math.max.apply(null, list.map((c) => c.ms)) : 0;
+      return '<div class="loc-stat"><div class="loc-top"><div class="loc-name">' + esc(loc) + '</div><div class="loc-ok">' + okCount + '/' + list.length + ' 成功</div></div><div class="loc-val">' + Math.round(p.location_avg[loc]) + '<small>ms</small></div><div class="loc-track"><i style="width:' + clamp(p.location_avg[loc] / maxAvg * 100, 0, 100).toFixed(1) + '%"></i></div><div class="loc-meta"><span>最快 ' + Math.round(minMs) + ' ms</span><span>最慢 ' + Math.round(maxMs) + ' ms</span></div></div>';
+    }).join("");
+    const slowMax = Math.max.apply(null, p.slowest.map((item) => item.ms).concat([1]));
+    const slowRows = p.slowest.map((item, index) => {
+      const hot = item.ms >= 500;
+      return '<div class="slow-row' + (hot ? ' hot' : '') + '"><span class="slow-rank">' + pad(index + 1) + '</span><div class="slow-name">' + esc(item.domain) + '<span class="slow-loc">' + esc(item.location) + '</span></div><span class="slow-ms">' + Math.round(item.ms) + '<small>ms</small></span><span class="slow-track"><i class="slow-fill" style="width:' + clamp(item.ms / slowMax * 100, 0, 100).toFixed(1) + '%"></i></span></div>';
+    }).join("");
+    return '<section class="page" aria-label="服务探测">'
+      + '<div class="stat-strip dense-stats">'
+      + '<div class="stat-card"><div class="label">探测成功</div><div class="value ' + (failed ? "crit" : "ok") + '">' + k.probes_ok + '<small>/' + k.probes_total + '</small></div><div class="foot">' + p.domains.length + ' 个域名 · ' + p.locations.length + ' 个观测点</div></div>'
+      + '<div class="stat-card"><div class="label">平均延迟</div><div class="value">' + Math.round(avgAll) + '<small>ms</small></div><div class="foot">' + cells.length + ' 条链路 · 5m 平均</div></div>'
+      + '<div class="stat-card"><div class="label">最快观测点</div><div class="value ok">' + esc(fastLoc) + '</div><div class="foot">均值 ' + Math.round(p.location_avg[fastLoc]) + ' ms</div></div>'
+      + '<div class="stat-card"><div class="label">最慢观测点</div><div class="value warn">' + esc(slowLoc) + '</div><div class="foot">均值 ' + Math.round(p.location_avg[slowLoc]) + ' ms</div></div>'
+      + '<div class="stat-card"><div class="label">最慢链路</div><div class="value ' + (slowest.ms >= 500 ? "warn" : "") + '">' + Math.round(slowest.ms) + '<small>ms</small></div><div class="foot">' + esc(slowest.domain) + ' · ' + esc(slowest.loc) + '</div></div>'
+      + '<div class="stat-card"><div class="label">失败链路</div><div class="value ' + (failed ? "crit" : "ok") + '">' + failed + '</div><div class="foot">5m 内探测失败</div></div>'
+      + '</div>'
+      + '<div class="probe-layout">'
+      + '<section class="panel probe-panel"><header class="panel-head"><h2 class="panel-title">探测矩阵</h2><span class="panel-meta">' + k.probes_ok + '/' + k.probes_total + ' · ' + p.locations.length + ' 观测点</span></header><div class="probe-matrix">' + head + rows + '</div></section>'
+      + '<section class="panel latency-panel"><header class="panel-head"><h2 class="panel-title">观测点与慢请求</h2><span class="panel-meta">5m 平均 · ms</span></header><div class="loc-stats">' + locStats + '</div><div class="slow-list">' + slowRows + '</div></section>'
+      + '</div></section>';
+  }
+
+  /* ---------- page 3: containers ---------- */
+  function containerRows(list, unit, total, shareLabel) {
+    const max = Math.max.apply(null, list.map((item) => item.value).concat([0.01]));
+    return list.map((item) => {
+      const share = total ? item.value / total * 100 : 0;
+      return '<div class="big-container-row"><div class="container-name"><span class="cname">' + esc(item.name) + '</span><span class="chost">' + esc(item.host) + '</span></div><div class="cval">' + Number(item.value).toFixed(2) + '<small>' + unit + '</small></div><div class="cmeta">占' + shareLabel + ' <b>' + share.toFixed(1) + '%</b></div><div class="ctrack"><i style="width:' + clamp(item.value / max * 100, 0, 100).toFixed(1) + '%"></i></div></div>';
+    }).join("");
+  }
+  function miniContainerRows(list, unit) {
+    list = list || [];
+    const max = Math.max.apply(null, list.map((item) => item.value).concat([0.01]));
+    return list.map((item) => '<div class="big-container-row"><div class="container-name"><span class="cname">' + esc(item.name) + '</span><span class="chost">' + esc(item.host) + '</span></div><div class="cval">' + Number(item.value).toFixed(1) + '<small>' + unit + '</small></div><div class="ctrack"><i style="width:' + clamp(item.value / max * 100, 0, 100).toFixed(1) + '%"></i></div></div>').join("");
+  }
+  function networkTopRows(list) {
+    list = list || [];
+    const max = Math.max.apply(null, list.map((item) => item.rx + item.tx).concat([0.01]));
+    return list.map((item) => '<div class="big-container-row"><div class="container-name"><span class="cname">' + esc(item.name) + '</span><span class="chost">' + esc(item.host) + '</span></div><div class="cnet"><span class="rx">↓ ' + Number(item.rx).toFixed(1) + '</span><span class="tx">↑ ' + Number(item.tx).toFixed(1) + '</span></div><div class="ctrack"><i style="width:' + clamp((item.rx + item.tx) / max * 100, 0, 100).toFixed(1) + '%"></i></div></div>').join("");
+  }
+  function pageContainers() {
+    const byHost = S.containers.by_host;
+    const memTotal = S.containers.mem_total_gib || 0;
+    const cpuTotal = S.containers.cpu_total || 0;
+    const memByHost = S.containers.mem_by_host || {};
+    const cpuByHost = S.containers.cpu_by_host || {};
+    const swapTotal = S.containers.swap_total_gib || 0;
+    const swapTop = (S.containers.swap || [])[0];
+    const network = S.containers.network || [];
+    const diskWrites = S.containers.disk_writes || [];
+    const hostList = (S.containers.hosts && S.containers.hosts.length) ? S.containers.hosts : Object.keys(byHost).map((host) => ({ host, label: host }));
+    const memFoot = hostList.map((item) => esc(item.label) + ' ' + Number(memByHost[item.host] || 0).toFixed(2)).join(' · ');
+    const cpuFoot = hostList.map((item) => esc(item.label) + ' ' + Number(cpuByHost[item.host] || 0).toFixed(2)).join(' · ');
+    const countValue = hostList.length ? String(byHost[hostList[0].host] || 0) + (hostList.length > 1 ? '<small>/ ' + hostList.slice(1).map((item) => byHost[item.host] || 0).join(' / ') + '</small>' : '') : '';
+    const countFoot = hostList.length ? hostList.map((item) => esc(item.label)).join(' / ') + ' 容器数' : '暂无数据';
+    return '<section class="page" aria-label="容器负载">'
+      + '<div class="stat-strip dense-stats">'
+      + '<div class="stat-card"><div class="label">活跃容器</div><div class="value ok">' + k.containers + '</div><div class="foot">5m 内活跃 · ' + hostList.length + ' 台主机</div></div>'
+      + '<div class="stat-card"><div class="label">总内存</div><div class="value">' + memTotal.toFixed(2) + '<small>GiB</small></div><div class="foot">' + memFoot + '</div></div>'
+      + '<div class="stat-card"><div class="label">总 CPU</div><div class="value">' + cpuTotal.toFixed(2) + '<small>核</small></div><div class="foot">' + cpuFoot + '</div></div>'
+      + '<div class="stat-card"><div class="label">Swap</div><div class="value">' + swapTotal.toFixed(2) + '<small>GiB</small></div><div class="foot">' + (swapTop ? esc(swapTop.name) + ' ' + Number(swapTop.value).toFixed(2) + ' GiB' : '暂无数据') + '</div></div>'
+      + '<div class="stat-card"><div class="label">OOM</div><div class="value ok">' + k.oom + '</div><div class="foot">5m 内新增</div></div>'
+      + '<div class="stat-card"><div class="label">主机分布</div><div class="value">' + countValue + '</div><div class="foot">' + countFoot + '</div></div>'
+      + '</div>'
+      + '<div class="container-layout">'
+      + '<section class="panel container-panel"><header class="panel-head"><h2 class="panel-title">内存 Top8</h2><span class="panel-meta">GiB · working set</span></header><div class="container-list">' + containerRows(S.containers.mem, "GiB", memTotal, "总内存") + '</div></section>'
+      + '<section class="panel container-panel"><header class="panel-head"><h2 class="panel-title">CPU Top8</h2><span class="panel-meta">核 · 5m 平均</span></header><div class="container-list">' + containerRows(S.containers.cpu, "核", cpuTotal, "总 CPU") + '</div></section>'
+      + '<div class="container-side">'
+      + '<section class="panel container-panel"><header class="panel-head"><h2 class="panel-title">网络 Top5</h2><span class="panel-meta">KB/s · 5m 平均 · 收/发</span></header><div class="container-list">' + networkTopRows(network) + '</div></section>'
+      + '<section class="panel container-panel"><header class="panel-head"><h2 class="panel-title">磁盘写 Top5</h2><span class="panel-meta">KB/s · 5m 平均</span></header><div class="container-list">' + miniContainerRows(diskWrites, "KB/s") + '</div></section>'
+      + '</div>'
+      + '</div></section>';
+  }
+
+  /* ---------- page 4: storage ---------- */
+  function pageStorage() {
+    const usage = S.storage.usage || S.storage.top3;
+    const maxUsage = usage.length ? usage[0].pct : 0;
+    const usageRows = usage.map((u) => {
+      const cls = u.pct >= 90 ? "crit" : u.pct >= 85 ? "warn" : "";
+      const detail = u.size_bytes === null || u.size_bytes === undefined || u.used_bytes === null || u.used_bytes === undefined || u.avail_bytes === null || u.avail_bytes === undefined
+        ? "容量明细暂缺"
+        : "已用 " + formatStorageBytes(u.used_bytes) + " / 共 " + formatStorageBytes(u.size_bytes) + " · 可用 " + formatStorageBytes(u.avail_bytes);
+      return '<div class="fs-row"><div class="fs-head"><span class="fs-host">' + esc(hostName[u.instance] || u.instance) + '</span><span class="fs-device" title="' + esc(u.device) + '">' + esc(u.device) + '</span><span class="fs-type">' + esc(u.fstype) + '</span></div><div class="fs-pct ' + cls + '">' + u.pct.toFixed(1) + '<span class="unit">%</span></div><div class="fs-detail">' + esc(detail) + '</div><div class="fs-track"><i class="' + cls + '" style="width:' + clamp(u.pct, 0, 100).toFixed(1) + '%"></i><b></b></div></div>';
+    }).join("");
+    const disks = S.storage.smart_disks || [];
+    const temps = disks.map((d) => d.temp).filter((t) => t !== null && t !== undefined);
+    const tempMin = temps.length ? Math.min.apply(null, temps) : 0;
+    const tempMax = temps.length ? Math.max.apply(null, temps) : 0;
+    const smartCells = disks.map((d) => {
+      const cls = d.health !== 1 ? "crit" : d.attention ? "warn" : "";
+      const tempCls = d.temp >= 60 ? "crit" : d.temp >= 50 ? "warn" : "";
+      const stat = (label, value, alert) => '<div class="smart-stat"><span class="lbl">' + esc(label) + '</span><span class="val' + (alert ? ' warn' : '') + '">' + esc(value) + '</span></div>';
+      return '<div class="smart-card ' + cls + '">'
+        + '<div class="smart-head"><span class="smart-dev">' + esc(d.device) + '</span><span class="smart-model" title="' + esc(d.model) + '">' + esc(shortModel(d.model)) + '</span><span class="smart-dot"></span></div>'
+        + '<div class="smart-temp ' + tempCls + '">' + (d.temp === null || d.temp === undefined ? '—' : esc(d.temp) + '<small>°C</small>') + '</div>'
+        + '<div class="smart-stats">'
+        + stat('通电', d.power_on_hours === null || d.power_on_hours === undefined ? '—' : formatInt(d.power_on_hours) + 'h', false)
+        + stat('通电次数', formatInt(d.power_cycles), false)
+        + stat('重映射', formatInt(d.reallocated), (d.reallocated || 0) > 0)
+        + stat('待映射', formatInt(d.pending), (d.pending || 0) > 0)
+        + stat('离线不可纠', formatInt(d.offline_uncorrectable), (d.offline_uncorrectable || 0) > 0)
+        + stat('错误日志', formatInt(d.error_log), (d.error_log || 0) > 0)
+        + stat('退出码', formatInt(d.exit_status), (d.exit_status || 0) !== 0)
+        + stat('容量', formatBytes(d.capacity_bytes), false)
+        + '</div></div>';
+    }).join("");
+    const smartOkCls = S.storage.smart_ok === S.storage.smart_total ? "ok" : "crit";
+    const smartFoot = S.storage.smart_attention ? S.storage.smart_attention + ' 盘需关注' : '全部正常';
+    const totalBytes = usage.reduce((sum, u) => sum + (u.size_bytes || 0), 0);
+    const usedBytes = usage.reduce((sum, u) => sum + (u.used_bytes || 0), 0);
+    const totalParts = formatStorageBytes(totalBytes).split(" ");
+    const usedText = formatStorageBytes(usedBytes);
+    const totalPct = totalBytes ? usedBytes / totalBytes * 100 : 0;
+    const avgTemp = temps.length ? temps.reduce((sum, t) => sum + t, 0) / temps.length : 0;
+    const maxTempDisk = disks.find((d) => d.temp === tempMax);
+    const btrfsVolumes = usage.filter((u) => u.fstype === "btrfs").length;
+    const mdFoot = S.storage.md_active.length
+      ? (S.storage.md_active.length > 2 ? S.storage.md_active[0] + "–" + S.storage.md_active[S.storage.md_active.length - 1] : S.storage.md_active.join(" · "))
+      : "无 active 阵列";
+    return '<section class="page" aria-label="存储安全">'
+      + '<div class="stat-strip storage-stats">'
+      + '<div class="stat-card"><div class="label">总容量</div><div class="value">' + totalParts[0] + '<small>' + totalParts[1] + '</small></div><div class="foot">已用 ' + usedText + ' · ' + totalPct.toFixed(1) + '%</div></div>'
+      + '<div class="stat-card"><div class="label">容量告警</div><div class="value ' + (k.capacity_alerts ? "crit" : "ok") + '">' + k.capacity_alerts + '</div><div class="foot">' + usage.length + ' 个文件系统 · 最高 ' + maxUsage.toFixed(1) + '%</div></div>'
+      + '<div class="stat-card"><div class="label">SMART 健康</div><div class="value ' + smartOkCls + '">' + S.storage.smart_ok + '<small>/' + S.storage.smart_total + '</small></div><div class="foot">' + smartFoot + '</div></div>'
+      + '<div class="stat-card"><div class="label">最高盘温</div><div class="value ' + (tempMax >= 60 ? "crit" : tempMax >= 50 ? "warn" : "") + '">' + tempMax + '<small>°C</small></div><div class="foot">' + (maxTempDisk ? esc(maxTempDisk.device) + ' · ' : '') + '均温 ' + avgTemp.toFixed(1) + '°C</div></div>'
+      + '<div class="stat-card"><div class="label">RAID</div><div class="value ok">' + S.storage.md_active.length + '<small>组 active</small></div><div class="foot">' + esc(mdFoot) + '</div></div>'
+      + '<div class="stat-card"><div class="label">Btrfs 错误</div><div class="value ' + (S.storage.btrfs_errors ? "crit" : "ok") + '">' + S.storage.btrfs_errors + '</div><div class="foot">' + btrfsVolumes + ' 个 Btrfs 卷</div></div>'
+      + '</div>'
+      + '<div class="storage-layout">'
+      + '<section class="panel"><header class="panel-head"><h2 class="panel-title">文件系统使用率</h2><span class="panel-meta">' + usage.length + ' 个 · 阈值 85% · 最高 ' + maxUsage.toFixed(1) + '%</span></header><div class="fs-list">' + usageRows + '</div></section>'
+      + '<section class="panel"><header class="panel-head"><h2 class="panel-title">SMART 健康</h2><span class="panel-meta">' + tempMin + '–' + tempMax + '°C · ' + S.storage.smart_total + ' 盘</span></header><div class="smart-grid">' + smartCells + '</div></section>'
+      + '</div></section>';
+  }
+
+  const pages = [
+    { title: "全局总览", short: "总览", render: pageOverview },
+    { title: "服务探测", short: "探测", render: pageProbes },
+    { title: "容器负载", short: "容器", render: pageContainers },
+    { title: "存储安全", short: "存储", render: pageStorage }
+  ];
+
+  const track = $("#pages-track");
+  const pager = $("#pager");
+  const titleEl = $("#page-title");
+  const indexEl = $("#page-index");
+  const snapChip = $("#snap-chip");
+  const snapTime = $("#snap-time");
+  const footerSource = $("#footer-source");
+
+  let current = 0;
+  let timer = null;
+  let refreshTimer = null;
+  let refreshMs = DEFAULT_REFRESH_MS;
+  let started = false;
+
+  function schedule() {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => goTo(current + 1), INTERVAL);
+  }
+
+  function showPage() {
+    const count = pages.length;
+    track.style.transform = "translateX(-" + (current * 100 / count) + "%)";
+    titleEl.textContent = pages[current].title;
+    indexEl.textContent = pad(current + 1) + " / " + pad(count);
+    document.title = "服务端监控 · " + pages[current].title;
+    pager.querySelectorAll(".pager-item").forEach((item) => {
+      item.classList.remove("active");
+      item.removeAttribute("aria-current");
+    });
+    void pager.offsetWidth;
+    const active = pager.children[current];
+    if (active) {
+      active.classList.add("active");
+      active.setAttribute("aria-current", "page");
+    }
+  }
+
+  function goTo(index) {
+    const count = pages.length;
+    current = ((index % count) + count) % count;
+    showPage();
+    schedule();
+  }
+
+  function renderSnapshot() {
+    track.innerHTML = pages.map((page) => page.render()).join("");
+    pager.innerHTML = pages.map((page, index) => '<button class="pager-item" type="button" data-index="' + index + '"><span class="num">' + pad(index + 1) + '</span><span>' + esc(page.short) + '</span><span class="line"><i></i></span></button>').join("");
+    snapTime.textContent = formatTime(S.generated_at);
+    footerSource.textContent = S.source || "Prometheus";
+    const ms = Number(S.refresh_ms);
+    refreshMs = Number.isFinite(ms) && ms >= 1000 ? ms : DEFAULT_REFRESH_MS;
+    if (!started) {
+      started = true;
+      current = 0;
+      goTo(0);
+      return;
+    }
+    showPage();
+  }
+
+  async function loadSnapshot() {
+    window.clearTimeout(refreshTimer);
+    try {
+      const response = await fetch("/api/snapshot", {
+        cache: "no-store",
+        headers: { "Accept": "application/json" }
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      if (!data || !data.kpi || !Array.isArray(data.hosts)) throw new Error("invalid snapshot");
+      S = data;
+      k = S.kpi;
+      p = S.probes;
+      hostName = {};
+      S.hosts.forEach((h) => { hostName[h.ip] = h.name; });
+      renderSnapshot();
+      snapChip.classList.remove("error");
+      snapChip.removeAttribute("title");
+    } catch (err) {
+      if (!S) {
+        pager.innerHTML = "";
+        track.innerHTML = '<section class="page"><div class="panel" style="padding:calc(24 * var(--u))"><h2 class="panel-title">数据加载失败</h2></div></section>';
+      } else {
+        snapChip.classList.add("error");
+        snapChip.title = "刷新失败，稍后重试";
+      }
+    } finally {
+      refreshTimer = window.setTimeout(loadSnapshot, refreshMs);
+    }
+  }
+
+  pager.addEventListener("click", (event) => {
+    const item = event.target.closest(".pager-item");
+    if (item) goTo(Number(item.dataset.index));
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowRight") { event.preventDefault(); goTo(current + 1); }
+    if (event.key === "ArrowLeft") { event.preventDefault(); goTo(current - 1); }
+  });
+
+  window.__wallGo = goTo;
+  loadSnapshot();
+})();
+</script>
+</body>
+</html>

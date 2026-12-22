@@ -1,0 +1,27 @@
+prometheus_url: http://prometheus:9090
+
+hosts:
+  - ip: 192.0.2.10
+    role: 主站
+  - ip: 192.0.2.11
+    role: 备份主机
+
+probe_locations:
+  - site-a
+  - site-b
+
+domain_order:
+  - www
+  - git
+  - status
+  - docs
+
+domain_suffixes:
+  - .example.com
+  - .internal.example
+
+container_hosts:
+  - host: host-a
+    label: 主机 A
+  - host: host-b
+    label: 主机 B
