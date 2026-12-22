@@ -137,7 +137,13 @@ else
     export WLR_LIBINPUT_NO_DEVICES=1
 fi
 
+# Chromium 156 已移除 Translate 特性开关，--disable-translate 不再隐藏翻译气泡；
+# 每次启动重建用户目录时直接写入关闭翻译的用户配置。
 rm -rf /tmp/chromium
+install -d -o kiosk -g kiosk -m 0700 /tmp/chromium /tmp/chromium/Default
+printf '%s\n' '{"translate":{"enabled":false}}' > /tmp/chromium/Default/Preferences
+chown kiosk:kiosk /tmp/chromium/Default/Preferences
+chmod 0600 /tmp/chromium/Default/Preferences
 CHROMIUM_FLAGS=(
     --kiosk
     --ozone-platform=wayland
@@ -148,8 +154,7 @@ CHROMIUM_FLAGS=(
     --noerrdialogs
     --disable-infobars
     --disable-session-crashed-bubble
-    --disable-translate
-    --disable-features=Translate,MediaRouter,OptimizationHints
+    --disable-features=MediaRouter,OptimizationHints
     --disable-background-networking
     --disable-component-update
     --disable-sync
