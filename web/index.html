@@ -27,6 +27,7 @@
   html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #02060c; color-scheme: dark; }
   body { font-family: var(--font-sans); color: var(--text); -webkit-font-smoothing: antialiased; }
   ::selection { background: rgba(109, 243, 220, .25); color: #fff; }
+  html.cursor-idle, html.cursor-idle * { cursor: none !important; }
 
   .viewport {
     position: relative;
@@ -939,6 +940,18 @@
     if (event.key === "ArrowRight") { event.preventDefault(); goTo(current + 1); }
     if (event.key === "ArrowLeft") { event.preventDefault(); goTo(current - 1); }
   });
+
+  const CURSOR_IDLE_MS = 3000;
+  let cursorTimer;
+  function showCursor() {
+    document.documentElement.classList.remove("cursor-idle");
+    window.clearTimeout(cursorTimer);
+    cursorTimer = window.setTimeout(() => document.documentElement.classList.add("cursor-idle"), CURSOR_IDLE_MS);
+  }
+  document.addEventListener("mousemove", showCursor, { passive: true });
+  document.addEventListener("mousedown", showCursor, { passive: true });
+  document.addEventListener("wheel", showCursor, { passive: true });
+  showCursor();
 
   window.__wallGo = goTo;
   loadSnapshot();
