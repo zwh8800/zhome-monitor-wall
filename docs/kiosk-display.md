@@ -1,6 +1,6 @@
 # 外接屏 Docker 投屏（cage kiosk）
 
-> 面向只读展示外接显示器的通用方案。容器只读取 Prometheus 和 `/dev/dri`，不修改宿主机配置、Docker 守护进程或系统服务。具体部署的地址、设备号和实测记录不放在公开文档中。
+> 面向只读展示外接显示器的通用方案。容器读取 Prometheus，使用 `/dev/dri` 输出画面，并可按需使用宿主机 `/dev/input` 的键盘鼠标；不修改宿主机配置、Docker 守护进程或系统服务。具体部署的地址、设备号和实测记录不放在公开文档中。
 
 ## 1. 方案
 
@@ -17,6 +17,9 @@ cage（上游 0.1.4 + 本仓库输出模式补丁；wlroots 0.15；以非 root �
         ▲
         │  libseat 客户端（socket 属主 kiosk）──► seatd（容器内 root，SEATD_VTBOUND=0）
         │
+/dev/input/eventN ──► libinput（cage 内）──► Chromium（如运行时映射了键鼠）
+        ▲
+        │
 zhome-monitor-wall ──► Prometheus（地址由挂载的 config.yaml 中的 prometheus_url 指定）
         ▲
         │  http://127.0.0.1:8787/ （容器内 loopback）
@@ -32,6 +35,7 @@ Chromium
 - **关键做法 `SEATD_VTBOUND=0`**：上游 seatd 支持非 VT 绑定 seat（`seatd/server.c` 中读取 `SEATD_VTBOUND`）。普通模式会要求 `/dev/tty0`、当前 VT 和 `CAP_SYS_TTY_CONFIG`，这正是 Linux 容器里 cage 常见的失败原因；非 VT 绑定模式只负责打开设备并把 DRM fd 设为 master，不需要 tty。容器内运行独立 `seatd`（root），不会影响宿主机上的 seatd/logind。seatd 用 `-u kiosk -g kiosk` 把 `/run/seatd.sock` 交给非 root 的 cage 用户，否则默认 `root:root 755` 的 socket 对 kiosk 不可连接。
 - **DRM 设备权限**：宿主机的 DRM 组 GID 不一定与容器内一致。入口脚本在容器内对 `KIOSK_DRM_CARD` 和 `KIOSK_RENDER_DEVICE` 读取实际 GID，必要时创建同名 GID 组并把 `kiosk` 加进去；`runuser` 随后会从 `/etc/group` 重建补充组，所以不能只依赖 Docker 的 `--group-add`。仍不需要 `--privileged`，也不要修改宿主机设备权限。
 - **自动选择 DRM 卡与 pageflip 兼容**：卡号会随内核枚举变化，未设置 `KIOSK_DRM_CARD` 时入口在容器内从 `/sys/class/drm/card*-*/status` 选择包含 `connected` 连接器的 `/dev/dri/cardN`，没有时再取第一张存在的卡；也可显式指定。DRM 模式下默认 `WLR_DRM_NO_ATOMIC=1` 使用 legacy pageflip，避免部分 i915 上 atomic pageflip 报 `EBUSY`；需要 atomic 时显式传 `WLR_DRM_NO_ATOMIC=0`。
+- **宿主机键鼠**：DRM 模式下入口给 cage 设置 `WLR_BACKENDS=drm,libinput`。只设成 `drm` 时 wlroots 不会加载 libinput 后端，键鼠事件不会被读取。要用宿主机键鼠，运行时加 `--device /dev/input:/dev/input`（或只映射需要的 `eventN`）并只读挂载 `-v /run/udev:/run/udev:ro`：libinput 依赖 udev 数据识别输入设备。设备由 seatd 以 root 经 libseat 打开，kiosk 用户不需要加入宿主机 input 组。Chromium 仍是无地址栏和标签页的 `--kiosk`，键鼠只操作当前页面：点击下方分页点、`←`/`→` 翻页、选中文字。`/dev/input` 整个目录映射时，Docker 每次启动容器都会重新扫描该目录；运行期间新出现的 `eventN` 不会自动进入容器的 `/dev`，但执行 `docker restart <容器名>` 后会带上新节点，无需重建容器。Docker 不会把宿主机的 udev 热插拔事件转发给容器，cage/libinput 也不会在运行中自动接上新设备，所以键鼠接收器重新插拔后仍需 `docker restart <容器名>`。
 - Go 服务监听 **容器内** `127.0.0.1:8787`，浏览器和它同处一个容器；基础镜像中不额外映射 8787 端口，所以不会把无鉴权页面暴露出去。
 
 ## 2. 构建
@@ -74,6 +78,8 @@ sudo docker run -d \
   --name zhome-monitor-wall-kiosk \
   --restart unless-stopped \
   --device /dev/dri:/dev/dri \
+  --device /dev/input:/dev/input \
+  -v /run/udev:/run/udev:ro \
   -v "$(pwd)/config.yaml:/etc/zhome-monitor-wall/config.yaml:ro" \
   -e TZ=Asia/Shanghai \
   zhome-monitor-wall-kiosk:latest
@@ -83,7 +89,7 @@ sudo docker run -d \
 
 ### 方式 B：Docker Compose / Container Manager
 
-仓库根目录的 [`compose.yaml`](../compose.yaml) 已写好同样的配置：只读挂载 `./config.yaml` 到 `/etc/zhome-monitor-wall/config.yaml`，并映射 `/dev/dri`。先构建好镜像，再执行：
+仓库根目录的 [`compose.yaml`](../compose.yaml) 已写好同样的配置：只读挂载 `./config.yaml` 到 `/etc/zhome-monitor-wall/config.yaml`，映射 `/dev/dri`、`/dev/input` 并只读挂载 `/run/udev`。不需要宿主键鼠的主机可删掉 `/dev/input` 设备和 `/run/udev` 挂载。先构建好镜像，再执行：
 
 ```bash
 sudo docker compose up -d
@@ -157,6 +163,7 @@ sudo docker logs -f zhome-monitor-wall-kiosk
 | 显示器仍是黑屏但日志显示 kiosk running | 容器可能没拿到 DRM master 或 Connector 无 mode。先只读查看 `/sys/class/drm/cardN-DP-1/status`（或实际连接器名）；`KIOSK_CDP_PORT=9222` 时在容器内 `curl http://127.0.0.1:9222/json/list` 确认 Chromium 已加载页面（DevTools 端口只绑定容器回环，不能靠 Docker 端口发布访问）。仍无画面时把 cage 启动日志发出来，再考虑是否宿主机启动序列占用 DRM |
 | 日志有 GPU/EGL 初始化失败或 Chromium 频繁崩溃 | 旧 i915 上强制 GPU 可能不稳定。先加 `-e KIOSK_GPU=0` 验证页面是否正常，再保留完整日志定位；该变量只影响 Chromium，cage 自身的 GLES2 合成仍走 Mesa |
 | 页面中文变成方框 | 镜像已带 `fonts-noto-cjk`；确认没有被自定义 flags 关掉字体配置，重开容器日志查 Chromium 报错 |
+| 键鼠没有反应 | 确认运行参数有 `--device /dev/input:/dev/input` 和 `-v /run/udev:/run/udev:ro`；`docker inspect` 的 `Devices`/`Mounts` 中能看到它们，容器内 `ls /dev/input` 有当前 `eventN`。再确认镜像入口设置了 `WLR_BACKENDS=drm,libinput`（只写 `drm` 的旧镜像不会读取键鼠）。宿主键鼠重新插拔或新增输入设备后执行 `docker restart <容器名>`；仍不行时确认宿主机 `/dev/input` 和 `/run/udev/data` 有对应节点与 udev 数据 |
 | `Unable to drop root ... refusing to start` | cage 被以 root 启动了；本镜像应由内置入口脚本通过 `runuser -u kiosk` 启动 cage。不要覆盖 `ENTRYPOINT` 后直接执行 cage |
 | `Cannot create XWayland server` / `Cannot find XWayland binary` | 当前镜像的 cage 编译结果为 `xwayland: false`，不应走这条路径；出现说明执行的不是本镜像的 `/usr/local/bin/cage`。无需安装 XWayland 或加 `--privileged` |
 | `/run/seatd.sock: Permission denied` | seatd 没有用 `-u kiosk -g kiosk`，或 `/run/kiosk` 不属于 kiosk。确认入口脚本为当前版本、`ls -ln /run/kiosk /run/seatd.sock` 的所有者是 kiosk 用户；不要用 chmod 777 或宿主机改权限 |
@@ -167,7 +174,7 @@ sudo docker logs -f zhome-monitor-wall-kiosk
 
 ## 6. 安全与生命周期
 
-- 容器入口、Go 服务和 seatd 以 root 运行，但 cage/Chromium 已降权到 `kiosk` 用户，只映射 `/dev/dri`，不映射宿主机 `/`、`/var/lib/docker`、Docker socket 或网络配置；服务也只监听容器回环。不要额外传 `-v /:/host`。为排障临时使用 `privileged` 后要关掉。
+- 容器入口、Go 服务和 seatd 以 root 运行，但 cage/Chromium 已降权到 `kiosk` 用户，只映射 `/dev/dri`、可选的 `/dev/input` 和只读 `/run/udev`，不映射宿主机 `/`、`/var/lib/docker`、Docker socket 或网络配置；服务也只监听容器回环。不要额外传 `-v /:/host`。为排障临时使用 `privileged` 后要关掉。
 - Chromium 以 `kiosk` 用户运行并保留 `--no-sandbox`（容器内没有可用的用户命名空间沙箱；改动前先验证渲染与崩溃行为）；页面只访问容器内回环服务，不加载外部 CDN、字体或脚本。不要把无鉴权的 8787 暴露到公网。
 - 真实 `config.yaml` 只在宿主机维护并通过只读卷提供，不入库、不打进镜像；内网地址、主机名、探测域名等属于私有部署数据，项目公开文件只保留占位的 `config.example.yaml` 和占位说明。
 - 容器异常退出（服务、seatd、cage 任意一个）时入口脚本会终止其余进程，Docker 的 `--restart unless-stopped` / Compose `restart` 会拉起；宿主机重启后由 Docker/Container Manager 启动容器，BIOS/GRUB 阶段仍走原显示，进入系统并启动容器后接管外接屏。

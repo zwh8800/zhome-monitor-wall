@@ -1,8 +1,9 @@
 # Optional Compose project / docker compose.
 # Build the image first (or import the built image), then run:
 #   docker compose up -d
-# The container needs /dev/dri (DRM card + renderD128) and, on most kernels,
-# no extra capability because seatd runs non-VT-bound.
+# The container needs /dev/dri (DRM card + renderD128), and optionally
+# /dev/input + /run/udev for the host keyboard/mouse; on most kernels no extra
+# capability is needed because seatd runs non-VT-bound.
 services:
   monitor-wall-kiosk:
     image: zhome-monitor-wall-kiosk:latest
@@ -14,7 +15,9 @@ services:
       KIOSK_URL: http://127.0.0.1:8787/
     volumes:
       - ./config.yaml:/etc/zhome-monitor-wall/config.yaml:ro
+      - /run/udev:/run/udev:ro
     devices:
       - /dev/dri:/dev/dri
+      - /dev/input:/dev/input
     # If the kernel refuses DRM master or renderD128 access, uncomment:
     # privileged: true

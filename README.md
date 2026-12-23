@@ -66,6 +66,8 @@ docker run -d \
   --name zhome-monitor-wall-kiosk \
   --restart unless-stopped \
   --device /dev/dri:/dev/dri \
+  --device /dev/input:/dev/input \
+  -v /run/udev:/run/udev:ro \
   -v "$(pwd)/config.yaml:/etc/zhome-monitor-wall/config.yaml:ro" \
   -e TZ=Asia/Shanghai \
   zhome-monitor-wall-kiosk:latest
@@ -139,4 +141,4 @@ zhome-monitor-wall/
 - 服务只需访问 Prometheus；除 Prometheus 查询外不访问其他外部服务。
 - 后台刷新会顺序执行多次 PromQL，不建议把 `-refresh` 设得过短；接口请求只读缓存，不随观看人数增加 Prometheus 负载。
 - 真实 `config.yaml`、`private/` 下的原始运维记录已被忽略，不随仓库或 Docker 构建发布。准备公开仓库前请检查暂存文件，不要把真实地址、主机名、域名或运维日志复制进示例和公开文档。
-- kiosk 容器中入口脚本、Go 服务和 seatd 以 root 运行，cage/Chromium 降低到 `kiosk` 用户；只应映射 `/dev/dri` 和只读配置文件，不要额外映射宿主机根目录、Docker socket 或传入 `--privileged`（`--privileged` 仅可作为临时排障手段）。服务只读取 Prometheus，不修改监控对象或宿主机配置。
+- kiosk 容器中入口脚本、Go 服务和 seatd 以 root 运行，cage/Chromium 降低到 `kiosk` 用户；只应映射 `/dev/dri`、需要宿主键鼠时映射 `/dev/input` 和只读 `/run/udev`，以及只读配置文件，不要额外映射宿主机根目录、Docker socket 或传入 `--privileged`（`--privileged` 仅可作为临时排障手段）。服务只读取 Prometheus，不修改监控对象或宿主机配置。

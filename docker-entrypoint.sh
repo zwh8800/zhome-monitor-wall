@@ -166,12 +166,15 @@ else
 
     export SEATD_SOCK
     export LIBSEAT_BACKEND=seatd
-    export WLR_BACKENDS=drm
+    # 只加载 drm 时 wlroots 不会创建 libinput 后端，传入的键鼠不会被读取；
+    # 同时加载 libinput 才能把 /dev/input 的事件交给 cage/Chromium。
+    export WLR_BACKENDS=drm,libinput
     export WLR_RENDERER=gles2
     export WLR_DRM_DEVICES="$KIOSK_DRM_CARD"
     # 部分 Intel i915 上 atomic pageflip 会报 EBUSY；默认走 legacy pageflip。
     # 显式传 WLR_DRM_NO_ATOMIC=0（或空）时恢复 wlroots 的 atomic 路径。
     export WLR_DRM_NO_ATOMIC="${WLR_DRM_NO_ATOMIC-1}"
+    # 没有映射 /dev/input 的部署仍可启动；有设备时 libinput 照常使用。
     export WLR_LIBINPUT_NO_DEVICES=1
 fi
 
